@@ -32,7 +32,7 @@ from a successful scheduled or manual collection, without exposing secrets.
 ## Weather model
 
 Open-Meteo supplies hourly forecasts at the same reference sampling policy for every
-state and D.C. A uniform **100 km** reference lattice currently yields **1,013 samples**
+state and D.C. A uniform **150 km** reference lattice currently yields **501 samples**
 using the bundled boundaries, including fallback points for missed islands and small land
 components. It retains the HackRPI weather-only experimental formula.
 Weather reference values are not field measurements or probabilities of tick survival,
@@ -68,8 +68,12 @@ density or bird-adjustment score is admitted to the public weather publisher.
 Ten variables include air temperature, humidity, soil temperature at 6 cm,
 soil moisture at 1–3 cm, VPD, precipitation, clouds, wind and day/night.
 Requests are paced below 600 location-quota units/minute and batched at most 64 locations.
-A full 100 km refresh uses about 1,013 location units; two planned daily runs use about
-2,026, below the published 10,000/day free-service limit. Manual requests also count;
+A full 150 km refresh uses about 501 location units; two planned daily runs use about
+1,002, below the published 10,000/day free-service limit. At most one transient retry
+adds up to 64 extra location units per run. Requests are paced at no more than four
+locations per second (~240/min). Transport failures and HTTP 500/502/503/504 receive
+one delayed retry across the full run; throttling (429), other HTTP errors, and
+invalid response contracts fail without retries. Manual requests also count;
 actual limits are subject to the provider. A weather grid response must match requested
 units/hours and be within 25 km of the reference point. A failed refresh never replaces
 the previous snapshot. Shared use of the service outside this project is not controlled

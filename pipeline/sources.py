@@ -31,9 +31,24 @@ WEATHER_FIELDS = {
 
 
 class SourceError(Exception):
-    def __init__(self, message, http_status=None):
+    def __init__(self, message, http_status=None, transport_failure=False):
         super().__init__(message)
         self.http_status = http_status
+        self.transport_failure = transport_failure
+
+    @property
+    def retryable(self):
+        # 429 indicates provider throttling and must not trigger a retry.
+        return self.transport_failure if self.http_status is None else self.http_status in (500, 502, 503, 504)
+
+    @property
+    def safe_diagnostic(self):
+        # Never expose response bodies or arbitrary exception text.
+        if type(self.http_status) is int and 100 <= self.http_status <= 599:
+            return f"provider HTTP {self.http_status}"
+        if self.transport_failure:
+            return "connection failure or timeout"
+        return "provider response failed validation"
 
 
 class RefuseRedirects(urllib.request.HTTPRedirectHandler):
@@ -87,7 +102,7 @@ def request_json(url, headers=None):
     except urllib.error.HTTPError as error:
         raise SourceError(f"{parsed_url.hostname} request failed (HTTP {error.code})", error.code) from None
     except (urllib.error.URLError, TimeoutError, OSError):
-        raise SourceError(f"{parsed_url.hostname} connection failed") from None
+        raise SourceError(f"{parsed_url.hostname} connection failed", transport_failure=True) from None
     except (json.JSONDecodeError, UnicodeDecodeError):
         raise SourceError(f"{parsed_url.hostname} returned invalid JSON") from None
 

@@ -9,11 +9,12 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .model import MODEL_VERSION
-from .sources import WEATHER_FIELDS, fetch_weather, utc_timestamp
+from .sources import SourceError, WEATHER_FIELDS, fetch_weather, utc_timestamp
 
 MAXIMUM_GRID_LOCATIONS = 4500
 MAXIMUM_BATCH_LOCATIONS = 64
-WEATHER_LOCATIONS_PER_SECOND = 8
+WEATHER_LOCATIONS_PER_SECOND = 4
+TRANSIENT_RETRY_DELAY_SECONDS = 20
 CACHE_LIFETIME_SECONDS = 6 * 60 * 60
 
 
@@ -68,6 +69,7 @@ def fetch_weather_grid(locations, forecast_start_date, forecast_days, retrieved_
     results = []
     cache_hits = 0
     fetched_batches = 0
+    transient_retry_used = False
     previous_request_started = None
     previous_request_locations = 0
     batch_count = (len(locations) + MAXIMUM_BATCH_LOCATIONS - 1) // MAXIMUM_BATCH_LOCATIONS
@@ -88,7 +90,25 @@ def fetch_weather_grid(locations, forecast_start_date, forecast_days, retrieved_
             previous_request_started = time.monotonic()
             previous_request_locations = len(batch)
             batch_started_at = clock()
-            source = fetch_weather(batch, forecast_start_date, forecast_days, batch_started_at, requester=requester)
+            try:
+                source = fetch_weather(batch, forecast_start_date, forecast_days, batch_started_at, requester=requester)
+            except SourceError as error:
+                if not error.retryable or transient_retry_used:
+                    if progress_callback is not None:
+                        progress_callback(f"Weather batch {batch_index + 1}/{batch_count} failed: {error.safe_diagnostic}.")
+                    raise
+                transient_retry_used = True
+                if progress_callback is not None:
+                    progress_callback(f"Weather batch {batch_index + 1}/{batch_count}: {error.safe_diagnostic}; retrying once after {TRANSIENT_RETRY_DELAY_SECONDS}s.")
+                time.sleep(max(TRANSIENT_RETRY_DELAY_SECONDS, previous_request_locations / WEATHER_LOCATIONS_PER_SECOND))
+                previous_request_started = time.monotonic()
+                batch_started_at = clock()
+                try:
+                    source = fetch_weather(batch, forecast_start_date, forecast_days, batch_started_at, requester=requester)
+                except SourceError as retry_error:
+                    if progress_callback is not None:
+                        progress_callback(f"Weather batch {batch_index + 1}/{batch_count} retry failed: {retry_error.safe_diagnostic}.")
+                    raise
             source["request_started_at"] = utc_timestamp(batch_started_at)
             source["retrieved_at"] = utc_timestamp(clock())
             if cache_path is not None:

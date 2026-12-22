@@ -29,7 +29,7 @@ def main(arguments=None, generated_at=None):
     parser.add_argument("--region", default="US", help="US (all 50 states + DC) or a supported state")
     parser.add_argument("--locations", type=Path, help="Optional JSON list of named reference points; otherwise use the common state grid")
     parser.add_argument("--boundaries", type=Path, default=PACKAGE_DIRECTORY.parent / "web/public/data/states.geojson")
-    parser.add_argument("--grid-spacing-km", type=float, default=DEFAULT_SAMPLING_SPACING_KM, help="Uniform national/state grid spacing (default: 100 km)")
+    parser.add_argument("--grid-spacing-km", type=float, default=DEFAULT_SAMPLING_SPACING_KM, help="Uniform national/state grid spacing (default: 150 km)")
     parser.add_argument("--forecast-days", type=int, choices=range(1, 8), default=7)
     parser.add_argument("--output", type=Path, default=PACKAGE_DIRECTORY / "output/latest.json")
     options = parser.parse_args(arguments)
@@ -57,8 +57,8 @@ def main(arguments=None, generated_at=None):
         else:
             write_snapshot_atomically(snapshot, options.output)
     except (SourceError, ValueError, OSError, TypeError) as error:
-        detail = f" HTTP {error.http_status}" if isinstance(error, SourceError) and error.http_status else ""
-        print(f"Weather refresh failed ({type(error).__name__}{detail}); previous output preserved.", file=sys.stderr)
+        detail = error.safe_diagnostic if isinstance(error, SourceError) else type(error).__name__
+        print(f"Weather refresh failed ({detail}); previous output preserved.", file=sys.stderr)
         return 1
     print(f"Published {len(snapshot['frames'])} weather frames for {len(locations)} weather locations to {options.output}")
     print("Individual sightings and tick records intentionally unavailable; bird counts use a separate sidecar.")

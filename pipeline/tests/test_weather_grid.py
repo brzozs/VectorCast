@@ -32,7 +32,7 @@ class WeatherGridCollectionTests(unittest.TestCase):
             self.assertEqual(self.requests, [64, 1])
             self.assertEqual(len(result["locations"]), 65)
             self.assertEqual(result["batches_fetched"], 2)
-            self.assertGreaterEqual(sleep.call_args.args[0], 6.4)
+            self.assertGreaterEqual(sleep.call_args.args[0], 16)
             def forbidden_request(*args, **kwargs):
                 self.fail("A fresh valid cached batch must not issue a new request")
             cached = fetch_weather_grid(self.locations, NOW.date(), 1, NOW + timedelta(minutes=30), requester=forbidden_request,
@@ -70,6 +70,54 @@ class WeatherGridCollectionTests(unittest.TestCase):
                 cache_directory=Path(directory), clock=lambda: NOW)
             self.assertEqual(resumed["cache_hit_batches"], 1)
             self.assertEqual(self.requests, [64, 1])
+
+    def test_one_bounded_retry_after_transport_failure_then_success(self):
+        calls = []
+        progress = []
+        def requester(url, headers=None):
+            calls.append(url)
+            if len(calls) == 1:
+                raise SourceError("provider connection detail with private text", transport_failure=True)
+            return self.response(url, headers)
+        with patch("pipeline.weather_grid.time.sleep") as sleep, patch("pipeline.weather_grid.time.monotonic", return_value=0):
+            result = fetch_weather_grid(self.locations, NOW.date(), 1, NOW, requester=requester,
+                progress_callback=progress.append, clock=lambda: NOW)
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(len(result["locations"]), 65)
+            self.assertIn(20, [call.args[0] for call in sleep.call_args_list])
+            self.assertIn("connection failure or timeout", " ".join(progress))
+            self.assertNotIn("private text", " ".join(progress))
+
+    def test_retry_budget_is_one_across_entire_run_and_completed_checkpoint_is_preserved(self):
+        calls = 0
+        def requester(url, headers=None):
+            nonlocal calls
+            calls += 1
+            if calls in (1, 3):
+                raise SourceError("temporary service outage", 503)
+            return self.response(url, headers)
+        with tempfile.TemporaryDirectory() as directory, patch("pipeline.weather_grid.time.sleep"), \
+             patch("pipeline.weather_grid.time.monotonic", return_value=0):
+            with self.assertRaises(SourceError):
+                fetch_weather_grid(self.locations, NOW.date(), 1, NOW, requester=requester,
+                    cache_directory=Path(directory), clock=lambda: NOW)
+            self.assertEqual(calls, 3)
+            self.assertEqual(len(list(Path(directory).glob("*.json"))), 1)
+
+    def test_no_retry_for_throttling_or_validation_error(self):
+        for error in (SourceError("Rate limited", 429), SourceError("malformed provider payload"), SourceError("client error", 400)):
+            with self.subTest(status=error.http_status), patch("pipeline.weather_grid.time.sleep") as sleep:
+                calls = []
+                diagnostics = []
+                def requester(url, headers=None):
+                    calls.append(url)
+                    raise error
+                with self.assertRaises(SourceError):
+                    fetch_weather_grid(self.locations, NOW.date(), 1, NOW, requester=requester,
+                        progress_callback=diagnostics.append, clock=lambda: NOW)
+                self.assertEqual(len(calls), 1)
+                sleep.assert_not_called()
+                self.assertTrue(any(error.safe_diagnostic in message for message in diagnostics))
 
     def test_batches_crossing_utc_midnight_share_one_pinned_forecast_window_and_cache(self):
         clock_readings = iter([NOW.replace(hour=23, minute=59, second=59)])

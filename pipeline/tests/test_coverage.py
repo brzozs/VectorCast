@@ -20,8 +20,8 @@ class NationalCoverageTests(unittest.TestCase):
         self.assertEqual({location["state_code"] for location in locations}, EXPECTED_CODES)
         self.assertEqual({location["sampling_spacing_km"] for location in locations}, {DEFAULT_SAMPLING_SPACING_KM})
         self.assertEqual(len({location["id"] for location in locations}), len(locations))
-        self.assertLessEqual(len(locations), 1500)
-        self.assertLessEqual(2 * len(locations), 3000)
+        self.assertLessEqual(len(locations), 550)
+        self.assertLessEqual(2 * (len(locations) + 64), 1300)
         states = {feature["properties"]["code"]: feature for feature in boundaries["features"]}
         for location in locations:
             self.assertTrue(state_contains_coordinate(states[location["state_code"]], [location["longitude"], location["latitude"]]))
