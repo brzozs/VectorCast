@@ -1,0 +1,82 @@
+name: Refresh ecology and deploy to Pages
+
+# No provider calls are made from push or PR events. UTC keeps a fixed
+# 12-hour cadence independently of daylight saving time.
+on:
+  schedule:
+    - cron: '17 6,18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vectorcast-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: vars.PAGES_ENABLED == 'true' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Verify application before consuming provider budget
+        run: |
+          python3 -m unittest discover -s pipeline/tests -q
+          npm --prefix web ci
+          npm --prefix web test
+          npm --prefix web run typecheck
+      - name: Check Pages is configured before collecting
+        id: pages
+        uses: actions/configure-pages@v5
+      - name: Collect and stage public weather suitability
+        shell: bash
+        run: |
+          # An unsuccessful weather collection stops publication and retains
+          # the deployed site. Unknown individual samples remain explicit.
+          python3 -u -m pipeline --region US --output pipeline/output/latest.json
+          python3 -m pipeline.publish
+      - name: Collect aggregate statewide bird observation counts
+        shell: bash
+        run: |
+          # Exit 2 means only some states are unavailable; nulls are explicit.
+          # Exit 1 preserves the previous deployment, including its timestamps.
+          python3 -m pipeline.bird_observations || test "$?" -eq 2
+      - name: Build static public site
+        env:
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: |
+          npm --prefix web run build -- --base "${PAGES_BASE_PATH%/}/"
+          test -s web/dist/data/ecology/latest.json
+          test -s web/dist/data/bird-observations.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    if: vars.PAGES_ENABLED == 'true' && github.ref_name == github.event.repository.default_branch
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish only a successful refresh
+        id: deployment
+        uses: actions/deploy-pages@v4

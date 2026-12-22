@@ -1,0 +1,33 @@
+# macOS metadata
+.DS_Store
+._*
+
+# Editor temporary files
+*.swp
+*.swo
+*~
+
+# Local environment secrets; keep templates trackable
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+# Runtime logs
+*.log
+
+# Web dependencies and build output
+web/node_modules/
+web/dist/
+web/public/data/ecology/
+
+# Local browser verification artifacts
+.playwright-cli/
+output/playwright/
+
+# Generated public snapshots (publish locally or through Actions, never commit)
+web/public/data/bird-observations.json
+pipeline/output/
+__pycache__/
+*.py[cod]

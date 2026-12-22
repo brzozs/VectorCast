@@ -1,0 +1,46 @@
+name: VectorCast CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: python3 -m unittest discover -s pipeline/tests -q
+      - run: npm --prefix web ci
+      - run: npm --prefix web test
+      - run: npm --prefix web run build -- --base /VectorCast/
+  container:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build application container without external data
+        run: docker build -t vectorcast:ci .
+      - name: Verify static serving
+        shell: bash
+        run: |
+          docker run --detach --name vectorcast-ci --publish 127.0.0.1:8080:80 vectorcast:ci
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors --max-time 10 http://127.0.0.1:8080/ -o /tmp/vectorcast-index.html
+          grep -F 'VectorCast' /tmp/vectorcast-index.html
+          curl --fail --silent --show-error http://127.0.0.1:8080/data/states.geojson -o /tmp/vectorcast-states.json
+          python3 -c 'import json; assert len(json.load(open("/tmp/vectorcast-states.json"))["features"]) == 51'
+      - name: Remove temporary test container
+        if: always()
+        run: docker rm --force vectorcast-ci || true
