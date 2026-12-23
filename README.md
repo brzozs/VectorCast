@@ -74,3 +74,7 @@ Do not place any credential, raw collection cache, or individual record in the p
 The original HackRPI 2026 project was developed by **Sebastian Brzozowski, Marco Svec, and Matei Stoica**. The standalone project continues that team's map and ecology pipeline from [upstream commit `6131956`](https://github.com/brzozs/VectorCast-HACKRPI2026/commit/6131956ff1d12d216b9ea6eb4770c1e0a6a5a5c9). Sebastian's continuing work builds on their shared foundation. The original repository remains separate.
 
 MIT licensed source; the original [license notice](LICENSE) is retained. Dataset licenses and provider terms are independent of the source-code license.
+
+### Agent verification
+
+After `npm --prefix web ci`, run `bash scripts/check.sh` for the same deterministic Python/JS tests, typecheck and project-path build used in CI. Work on a separate branch and open a reviewed PR; the normal check job never collects live data, publishes, or uses deployment credentials. The existing scheduled refresh is unchanged.

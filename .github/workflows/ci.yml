@@ -2,6 +2,7 @@ name: VectorCast CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -13,6 +14,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -21,16 +24,17 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: python3 -m unittest discover -s pipeline/tests -q
       - run: npm --prefix web ci
-      - run: npm --prefix web test
-      - run: npm --prefix web run build -- --base /VectorCast/
+      - run: npm --prefix web audit --audit-level=critical
+      - run: bash scripts/check.sh
   container:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Build application container without external data
         run: docker build -t vectorcast:ci .
       - name: Verify static serving
